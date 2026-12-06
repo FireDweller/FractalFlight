@@ -43,4 +43,7 @@ FF_EXPORT(ff_score) int ff_score() { return game->score(); }
 FF_EXPORT(ff_bumps) int ff_bumps() { return game->bumps(); }
 FF_EXPORT(ff_laps) int ff_laps() { return game->laps(); }
 FF_EXPORT(ff_speed) float ff_speed() { return game->speed(); }
+FF_EXPORT(ff_depth) int ff_depth() { return game->depth(); }
+FF_EXPORT(ff_world_version) int ff_world_version() { return game->worldVersion(); }
+FF_EXPORT(ff_grow) void ff_grow() { game->grow(); }
 FF_EXPORT(ff_progress) float ff_progress() { return game->lapProgress(); }

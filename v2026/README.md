@@ -2,7 +2,7 @@
 
 A rewrite of the 2016 Game Lab project (one folder up, left as it was) in modern C++ that runs in any browser, phones included.
 
-You fly through a tube that follows a Koch snowflake (depth 3, edge 30 000, tube radius 120: the same numbers as 2016). You roll around the tube wall, shoot the spinning mines and try not to hit them.
+You fly through a tube that follows a Koch snowflake. You roll around the tube wall and shoot the spinning mines. **Every crash into a mine grows the snowflake one fractal level** (n = 1 → 4). The tube radius (120) and the length of each straight piece stay the same, so the whole world gets four times longer per level. Level 3 is exactly the 2016 world (edge 30 000). It stops at level 4 because level 5 would need about 100 MB, too much for a phone.
 
 ## What changed from 2016
 
@@ -55,4 +55,4 @@ cmake -B build-native && cmake --build build-native && ctest --test-dir build-na
 - Fire: hold to shoot.
 - Map / Fly: switch to the top view and back.
 - 2016 / 2026: switch between the classic wireframe and the new look.
-- Keyboard: A/D roll · W/S speed · Space fire · 1/2 view · C style.
+- Keyboard: A/D roll · W/S speed · Space fire · 1/2 view · C style · G grow (test shortcut).

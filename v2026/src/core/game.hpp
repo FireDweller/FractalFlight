@@ -17,8 +17,12 @@
 namespace ff {
 
 struct Settings {
-    float edgeLength = 30000.0f;   // as in 2016
-    int depth = 3;                 // as in 2016 ("dimention")
+    // Each crash into a mine grows the snowflake by one fractal level (n+1).
+    // The edge is 3^n segments long, so the tube's straight pieces stay the
+    // same length at every level: n = 3 gives 2016's edgeLength of 30000.
+    float segmentLength = 30000.0f / 27.0f;
+    int startDepth = 1;
+    int maxDepth = 4;              // depth 5 would need ~100 MB: too much for phones
     float tubeRadius = 120.0f;     // as in 2016 ("radiusOfSegment")
     int ringSegments = 20;
     float ringSpacing = 50.0f;
@@ -53,6 +57,7 @@ public:
 
     void update(float dt, const Input& input, float aspect);
     void setView(ViewMode mode) { view_ = mode; }
+    void grow();  // next fractal level (called on collision)
 
     [[nodiscard]] ViewMode view() const { return view_; }
     [[nodiscard]] const Settings& settings() const { return settings_; }
@@ -70,12 +75,15 @@ public:
     [[nodiscard]] float lapProgress() const { return s_ / path_.length(); }
     [[nodiscard]] int playerRing() const { return static_cast<int>(s_ / path_.spacing()); }
     [[nodiscard]] int obstaclesAlive() const;
+    [[nodiscard]] int depth() const { return depth_; }
+    [[nodiscard]] int worldVersion() const { return worldVersion_; }  // changes when the tube is rebuilt
 
 private:
     struct Obstacle { float s, angle, spin, respawn; glm::vec3 color; };
     struct Missile { float s, angle, speed, travelled; };
     struct Particle { glm::vec3 pos, vel, color; float life, maxLife; };
 
+    void buildWorld(int depth);
     [[nodiscard]] glm::vec3 radial(const PathFrame& f, float angle) const;
     [[nodiscard]] glm::vec3 orbitPos(float s, float angle) const;
     [[nodiscard]] float chord(float a, float b) const;
@@ -92,7 +100,7 @@ private:
 
     float s_ = 0.0f, roll_ = 0.0f, speed_ = 0.0f, steer_ = 0.0f;
     float time_ = 0.0f, cooldown_ = 0.0f, flash_ = 0.0f;
-    int score_ = 0, bumps_ = 0, laps_ = 0;
+    int score_ = 0, bumps_ = 0, laps_ = 0, depth_ = 0, worldVersion_ = 0;
     ViewMode view_ = ViewMode::Chase;
 
     std::vector<Obstacle> obstacles_;

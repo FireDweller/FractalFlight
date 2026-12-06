@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 
 namespace {
 int failures = 0;
@@ -26,8 +27,9 @@ int main() {
     ff::Game game(2016u);
     const auto& path = game.path();
     std::printf("      path length %.0f, %d rings, spacing %.2f\n", path.length(), path.sampleCount(), path.spacing());
-    // sharp perimeter is 3 * 30000 * (4/3)^3 = 213333; the 192 rounded corners cut ~12%
-    check(path.length() > 180000.0f && path.length() < 213334.0f, "path length matches the snowflake perimeter");
+    // level 1: sharp perimeter is 3 * 3333 * 4/3 = 13333; rounded corners cut a little
+    check(game.depth() == 1, "game starts at fractal level 1");
+    check(path.length() > 11000.0f && path.length() < 13334.0f, "path length matches the snowflake perimeter");
 
     bool even = true, unit = true;
     for (int i = 0; i < path.sampleCount(); ++i) {
@@ -49,6 +51,21 @@ int main() {
         }
     check(radius, "every tube vertex sits 120 units from the path");
 
+    {   // growing: each level multiplies the perimeter by 4 (edge x3, Koch x4/3)
+        ff::Game g(7u);
+        bool grows = true;
+        for (int n = 2; n <= 4; ++n) {
+            const float before = g.path().length();
+            const int version = g.worldVersion();
+            g.grow();
+            const float ratio = g.path().length() / before;
+            std::printf("      level %d: length %.0f, %d rings (x%.2f)\n", g.depth(), g.path().length(), g.tube().rings, ratio);
+            if (g.depth() != n || g.worldVersion() == version || ratio < 3.5f || ratio > 4.5f) grows = false;
+        }
+        g.grow();
+        check(grows && g.depth() == 4, "grow() adds one fractal level per call and stops at level 4");
+    }
+
     // fly for two simulated minutes: hold fire, sweep the roll, vary the throttle
     bool ok = true;
     for (int f = 0; f < 60 * 120; ++f) {
@@ -59,9 +76,10 @@ int main() {
             if (!finite(inst.model)) ok = false;
     }
     check(ok, "120 s of flight without NaN/inf in camera or instances");
-    std::printf("      after 120 s: distance %.0f, laps %d, score %d, bumps %d, speed %.0f, obstacles alive %d\n",
-                game.distance(), game.laps(), game.score(), game.bumps(), game.speed(), game.obstaclesAlive());
+    std::printf("      after 120 s: level %d, distance %.0f, laps %d, score %d, bumps %d, speed %.0f, obstacles alive %d\n",
+                game.depth(), game.distance(), game.laps(), game.score(), game.bumps(), game.speed(), game.obstaclesAlive());
     check(game.score() > 0, "missiles hit obstacles");
+    check(game.depth() == std::min(4, 1 + game.bumps()), "every crash grew the snowflake one level");
 
     game.setView(ff::ViewMode::Top);
     game.update(1.0f / 60.0f, {}, 1.6f);

@@ -42,24 +42,51 @@ const Part kCraft[] = {
 
 }  // namespace
 
+namespace {
+FlightPath makePath(const Settings& st, int depth) {
+    const float edge = st.segmentLength * std::pow(3.0f, float(depth));
+    return FlightPath(kochSnowflake(edge, depth), st.tubeRadius * 2.0f, st.ringSpacing);
+}
+}  // namespace
+
 Game::Game(std::uint32_t seed, const Settings& settings)
     : settings_(settings),
-      path_(kochSnowflake(settings.edgeLength, settings.depth), settings.tubeRadius * 2.0f, settings.ringSpacing),
-      tube_(TubeMesh::build(path_, settings.tubeRadius, settings.ringSegments)),
+      path_(makePath(settings, settings.startDepth)),
       sphere_(SphereMesh::build(18, 12)),
       rng_(seed),
       speed_(kCruise) {
+    buildWorld(settings.startDepth);
+    updateCamera(1.0f);
+    buildInstances();
+}
+
+void Game::buildWorld(int depth) {
+    const float progress = depth_ > 0 ? s_ / path_.length() : 0.0f;
+    depth_ = depth;
+    path_ = makePath(settings_, depth);
+    tube_ = TubeMesh::build(path_, settings_.tubeRadius, settings_.ringSegments);
+    s_ = path_.wrap(progress * path_.length());  // same place in the lap
+    ++worldVersion_;
+
+    // the old world's missiles and sparks have no place in the new one
+    missiles_.clear();
+    particles_.clear();
+
     std::uniform_real_distribution<float> angle(0.0f, 2.0f * kPi);
     std::uniform_real_distribution<float> spin(0.4f, 1.3f);  // 2016: 0.4 .. 1.3 per frame
     std::uniform_int_distribution<int> colour(0, 3);
     std::bernoulli_distribution flip(0.5);
-
-    for (float s = settings.obstacleSpacing; s < path_.length() - 400.0f; s += settings.obstacleSpacing) {
+    obstacles_.clear();
+    for (float s = settings_.obstacleSpacing; s < path_.length() - 400.0f; s += settings_.obstacleSpacing) {
+        const float ahead = path_.delta(s, s_);
+        if (ahead > -200.0f && ahead < 1500.0f) continue;  // a moment of calm after growing
         const float sp = spin(rng_) * (flip(rng_) ? -1.0f : 1.0f);
         obstacles_.push_back({s, angle(rng_), sp, 0.0f, kObstacleColours[colour(rng_)]});
     }
-    updateCamera(1.0f);
-    buildInstances();
+}
+
+void Game::grow() {
+    if (depth_ < settings_.maxDepth) buildWorld(depth_ + 1);
 }
 
 int Game::obstaclesAlive() const {
@@ -108,6 +135,7 @@ void Game::update(float dt, const Input& input, float aspect) {
     s_ = path_.wrap(s_ + speed_ * dt);
 
     // --- obstacles: spin around the tube axis, collide with the player ---
+    bool crashed = false;
     for (auto& o : obstacles_) {
         o.angle = std::remainder(o.angle + o.spin * dt, 2.0f * kPi);
         if (o.respawn > 0.0f) { o.respawn -= dt; continue; }
@@ -118,8 +146,13 @@ void Game::update(float dt, const Input& input, float aspect) {
             o.respawn = kRespawn;
             flash_ = 1.0f;
             speed_ *= 0.45f;
-            explode(orbitPos(o.s, o.angle), glm::vec3(1.0f, 0.35f, 0.3f), 26);
+            crashed = true;
         }
+    }
+    if (crashed) {
+        grow();  // the snowflake grows one fractal level on every collision
+        explode(path_.frame(s_).pos + radial(path_.frame(s_), roll_) * (settings_.tubeRadius * kOrbit),
+                glm::vec3(1.0f, 0.35f, 0.3f), 30);
     }
 
     // --- missiles: follow the tube (2016: straight line until the wall) ---
