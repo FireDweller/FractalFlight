@@ -38,6 +38,7 @@
     border: 1.5px solid rgba(140,160,190,.45); pointer-events: none; display: none; }
   #stick i { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
     border-radius: 50%; background: rgba(95,227,255,.35); border: 1.5px solid var(--accent); }
+  .hint-mode { position: fixed; left: 16px; top: calc(env(safe-area-inset-top) + 88px); color: var(--dim); font-size: 11px; letter-spacing: .1em; pointer-events: none; }
   #hint { position: fixed; left: 16px; bottom: calc(env(safe-area-inset-bottom) + 24px); color: var(--dim);
     font-size: 11px; pointer-events: none; max-width: 52%; }
 
@@ -50,7 +51,16 @@
   #intro ul { list-style: none; padding: 0; margin: 0 0 22px; display: grid; gap: 6px; }
   #intro li b { color: var(--fg); display: inline-block; min-width: 92px; }
   #intro li { color: var(--dim); }
-  #go { position: static; padding: 14px 26px; font-size: 14px; }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 18px; }
+  .btn.mode { position: static; border-radius: 14px; padding: 12px; text-align: left; text-transform: none; letter-spacing: 0; }
+  .btn.mode b { display: block; font-size: 16px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px; }
+  .btn.mode span { color: var(--dim); font-size: 12px; }
+  .btn.mode[disabled] { opacity: .4; }
+  #end { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(3,4,10,.55); }
+  #end[hidden] { display: none; }
+  #end .card { max-width: 420px; }
+  #end h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: .06em; }
+  #end p { color: var(--dim); margin: 0 0 18px; }
   #err { color: var(--hot); }
   #banner { position: fixed; left: 50%; top: 34%; transform: translate(-50%, 8px); opacity: 0; pointer-events: none;
     padding: 10px 18px; border: 1.5px solid var(--hot); color: var(--hot); border-radius: 999px; white-space: nowrap;
@@ -65,8 +75,9 @@
 <div id="hud">
   <div class="stat"><b id="score">0</b><span>hits</span></div>
   <div class="stat"><b id="bumps">0</b><span>bumps</span></div>
-  <div class="stat"><b id="level">1</b><span>level n</span></div>
+  <div class="stat"><b id="level">5</b><span>level n</span></div>
   <div class="stat"><b id="speed">0</b><span>speed</span></div>
+  <div class="stat"><b id="time">0</b><span>time</span></div>
   <div class="stat right"><b id="fps">0</b><span>fps</span></div>
 </div>
 <div id="bar"><i></i></div>
@@ -76,10 +87,15 @@
 <div id="stick"><i></i></div>
 <div id="banner"></div>
 <div id="hint">Drag anywhere: ← → roll around the tube, ↑ ↓ speed</div>
+<div id="mode" class="hint-mode"></div>
 
 <div id="intro"><div class="card">
   <h1>FRACTAL FLIGHT <em>2026</em></h1>
-  <p>Fly through a tube that follows a Koch snowflake. Shoot the spinning mines. Every crash grows the snowflake one fractal level (n&nbsp;=&nbsp;1&nbsp;→&nbsp;4).</p>
+  <p>Fly through a tube that follows a Koch snowflake, level n&nbsp;=&nbsp;5. Pick a version:</p>
+  <div class="modes">
+    <button class="btn mode" data-mode="0"><b>Survive</b><span>Every crash: n − 1. Crash at n&nbsp;=&nbsp;0 and you're thrown out into space. Game over.</span></button>
+    <button class="btn mode" data-mode="1"><b>Escape</b><span>Every mine you shoot: n − 1. A crash: n + 1. Shoot one at n&nbsp;=&nbsp;0 to break out into space.</span></button>
+  </div>
   <ul>
     <li><b>Drag</b> roll left / right, push up for boost</li>
     <li><b>Fire</b> hold to shoot</li>
@@ -87,8 +103,16 @@
     <li><b>2016</b> classic black-on-white wireframe</li>
     <li><b>Keys</b> A/D roll · W/S speed · Space fire · 1/2 view · C style</li>
   </ul>
-  <button class="btn" id="go">Loading…</button>
   <p id="err"></p>
+</div></div>
+
+<div id="end" hidden><div class="card">
+  <h1 id="endTitle"></h1>
+  <p id="endText"></p>
+  <div class="modes">
+    <button class="btn mode" data-mode="0"><b>Survive</b><span>Play again</span></button>
+    <button class="btn mode" data-mode="1"><b>Escape</b><span>Play again</span></button>
+  </div>
 </div></div>
 
 <script>
@@ -162,9 +186,28 @@ void main(){
   o=vec4(mix(col,uBg,f*f),1.0);
 }`;
 
+const STAR_VS = `#version 300 es
+const vec2 P[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));
+out vec2 vUv;
+void main(){ vUv=P[gl_VertexID]; gl_Position=vec4(P[gl_VertexID],0.999,1.0); }`;
+
+const STAR_FS = `#version 300 es
+precision highp float;
+in vec2 vUv; uniform float uAmount, uTime; uniform vec2 uRes;
+out vec4 o;
+float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+void main(){
+  vec2 px=(vUv*0.5+0.5)*uRes, c=floor(px/3.0);
+  float r=h(c), tw=0.6+0.4*sin(uTime*2.0+r*40.0);
+  float star=step(0.9965,r)*tw;
+  vec2 g=vUv*vec2(uRes.x/uRes.y,1.0);
+  vec3 neb=vec3(0.10,0.04,0.18)*smoothstep(1.6,0.0,length(g-vec2(0.4,0.5)))+vec3(0.0,0.06,0.10)*smoothstep(1.4,0.0,length(g+vec2(0.6,0.3)));
+  o=vec4((vec3(star)+neb)*uAmount,1.0);
+}`;
+
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
-function fail(msg) { $("err").textContent = msg; $("go").textContent = "Unavailable"; }
+function fail(msg) { $("err").textContent = msg; for (const b of document.querySelectorAll(".btn.mode")) b.disabled = true; }
 
 function compile(gl, vs, fs) {
   const p = gl.createProgram();
@@ -198,17 +241,19 @@ async function loadWasm() {
 
   let ff;
   try { ff = await loadWasm(); } catch (e) { return fail("Could not start WebAssembly: " + e.message); }
-  ff.ff_init((Math.random() * 1e9) >>> 0);
+  let mode = 0;
+  ff.ff_init((Math.random() * 1e9) >>> 0, mode);
 
-  let tubeProg, lineProg, objProg;
+  let tubeProg, lineProg, objProg, starProg;
   try {
     tubeProg = compile(gl, TUBE_VS, TUBE_FS);
     lineProg = compile(gl, TUBE_VS, LINE_FS);
     objProg = compile(gl, OBJ_VS, OBJ_FS);
+    starProg = compile(gl, STAR_VS, STAR_FS);
   } catch (e) { return fail("Shader error: " + e.message); }
 
   const mem = () => ff.memory.buffer;
-  let RINGS = 0, worldVersion = -1;
+  let STRIPS = 0, LOOP = true, worldVersion = -1, shownDepth = -1;
   const SEGS = ff.ff_tube_segments();
   const TRI_PER_RING = SEGS * 6, LINE_PER_RING = SEGS * 4;
 
@@ -230,19 +275,21 @@ async function loadWasm() {
   function syncWorld() {
     const v = ff.ff_world_version();
     if (v === worldVersion) return false;
-    const grew = worldVersion !== -1;
-    worldVersion = v; RINGS = ff.ff_tube_rings();
+    worldVersion = v; STRIPS = ff.ff_tube_strips(); LOOP = ff.ff_tube_loop() === 1;
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, tubeVbo);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mem(), ff.ff_tube_vertices(), ff.ff_tube_vertex_floats()), gl.STATIC_DRAW);
     gl.bindVertexArray(tubeVao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triIbo);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mem(), ff.ff_tube_triangles(), RINGS * TRI_PER_RING), gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mem(), ff.ff_tube_triangles(), STRIPS * TRI_PER_RING), gl.STATIC_DRAW);
     gl.bindVertexArray(lineVao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lineIbo);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mem(), ff.ff_tube_lines(), RINGS * LINE_PER_RING), gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mem(), ff.ff_tube_lines(), STRIPS * LINE_PER_RING), gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    $("level").textContent = ff.ff_depth();
-    if (grew) banner(ff.ff_depth() >= 4 ? "Level " + ff.ff_depth() + " · max" : "Snowflake grew · level " + ff.ff_depth());
-    return grew;
+    const n = ff.ff_depth();
+    if (shownDepth !== -1 && n !== shownDepth)
+      banner(n < shownDepth ? `Snowflake shrank · n = ${n}` : `Snowflake grew · n = ${n}`);
+    shownDepth = n;
+    $("level").textContent = n;
+    return true;
   }
   let bannerTimer = 0;
   function banner(text) {
@@ -279,8 +326,8 @@ async function loadWasm() {
     if (e.code === "Digit1") setView(false);
     if (e.code === "Digit2") setView(true);
     if (e.code === "KeyC") toggleStyle();
-    if (e.code === "KeyG") ff.ff_grow();   // dev shortcut: grow without crashing
-    if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); start(); }
+    if (e.code === "KeyG") ff.ff_set_depth(ff.ff_depth() - 1);   // test shortcut: n - 1
+    if (e.code === "Space") e.preventDefault();
   });
   addEventListener("keyup", (e) => keys.delete(e.code));
 
@@ -317,12 +364,30 @@ async function loadWasm() {
   $("view").addEventListener("click", () => setView(!topView));
   $("style").addEventListener("click", toggleStyle);
 
-  function start() {
-    if (started) return;
-    started = true; $("intro").style.display = "none";
+  function start(m) {
+    mode = m;
+    ff.ff_init((Math.random() * 1e9) >>> 0, mode);
+    worldVersion = -1; shownDepth = -1; topView = false; $("view").textContent = "Map";
+    syncWorld();
+    started = true; ended = false;
+    $("intro").style.display = "none"; $("end").hidden = true;
+    $("mode").textContent = mode === 0 ? "SURVIVE · crash = n−1" : "ESCAPE · hit = n−1";
   }
-  $("go").textContent = "Tap to fly";
-  $("go").addEventListener("click", start);
+  let ended = false;
+  for (const b of document.querySelectorAll(".btn.mode")) b.addEventListener("click", () => start(+b.dataset.mode));
+
+  function showEnd() {
+    ended = true;
+    const won = ff.ff_escaped() === 1, t = fmtTime(ff.ff_time());
+    const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    const tally = `${n(ff.ff_score(), "mine", "mines")} shot, ${n(ff.ff_bumps(), "crash", "crashes")}`;
+    $("endTitle").textContent = won ? "You broke out" : "Game over";
+    $("endText").textContent = won
+      ? `Free in ${t}: ${tally}. The snowflake is behind you.`
+      : `Thrown out into space after ${t}: ${tally}.`;
+    $("end").hidden = false;
+  }
+  const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
   // ---------- render ----------
   function resize() {
@@ -331,11 +396,17 @@ async function loadWasm() {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   }
 
-  function drawRange(mode, perRing, first, count) {
-    first = ((first % RINGS) + RINGS) % RINGS; count = Math.min(count, RINGS);
-    const a = Math.min(count, RINGS - first);
-    gl.drawElements(mode, a * perRing, gl.UNSIGNED_INT, first * perRing * 4);
-    if (count > a) gl.drawElements(mode, (count - a) * perRing, gl.UNSIGNED_INT, 0);
+  function drawRange(prim, perRing, first, count) {
+    count = Math.min(count, STRIPS);
+    if (!LOOP) {                     // a window: no wrapping, just clamp
+      first = Math.max(0, Math.min(first, STRIPS - count));
+      gl.drawElements(prim, count * perRing, gl.UNSIGNED_INT, first * perRing * 4);
+      return;
+    }
+    first = ((first % STRIPS) + STRIPS) % STRIPS;
+    const a = Math.min(count, STRIPS - first);
+    gl.drawElements(prim, a * perRing, gl.UNSIGNED_INT, first * perRing * 4);
+    if (count > a) gl.drawElements(prim, (count - a) * perRing, gl.UNSIGNED_INT, 0);
   }
 
   function setCommon(prog, frame, bg) {
@@ -365,17 +436,31 @@ async function loadWasm() {
     // before start: an attract-mode cruise
     if (started) ff.ff_update(dt, steer, throttle, fire ? 1 : 0, aspect);
     else ff.ff_update(dt, Math.sin(now / 1700) * 0.5, 0, 0, aspect);
+    const state = ff.ff_state();
+    if (started && state === 2 && !ended) showEnd();
 
     syncWorld();
-    const frame = new Float32Array(mem(), ff.ff_frame(), 44);
-    const bg = classic ? [1, 1, 1] : [0.027, 0.031, 0.051];
+    const frame = new Float32Array(mem(), ff.ff_frame(), 48);
+    const space = frame[44];
+    const base = classic ? [1, 1, 1] : [0.027, 0.031, 0.051];
+    const bg = base.map((c) => c * (1 - space) + 0.008 * space);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(bg[0], bg[1], bg[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (space > 0) {                 // out in space: stars behind everything
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(starProg.p);
+      gl.uniform1f(starProg.u.uAmount, space);
+      gl.uniform1f(starProg.u.uTime, now / 1000);
+      gl.uniform2f(starProg.u.uRes, canvas.width, canvas.height);
+      gl.bindVertexArray(null);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
 
     const ring = ff.ff_player_ring();
-    const first = topView ? 0 : ring - 10, count = topView ? RINGS : 80;
+    const all = topView || state !== 0;
+    const first = all ? 0 : ring - 10, count = all ? STRIPS : 80;
 
     if (!classic && !topView) {        // shaded tube
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
@@ -408,6 +493,7 @@ async function loadWasm() {
     $("score").textContent = ff.ff_score();
     $("bumps").textContent = ff.ff_bumps();
     $("speed").textContent = Math.round(ff.ff_speed());
+    $("time").textContent = fmtTime(ff.ff_time());
     $("fps").textContent = fpsShown;
     $("bar").firstElementChild.style.width = (ff.ff_progress() * 100).toFixed(2) + "%";
     requestAnimationFrame(tick);

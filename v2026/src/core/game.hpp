@@ -1,10 +1,17 @@
 // Fractal Flight 2026 - game state and simulation.
 //
-// Same idea as the 2016 Game Lab project: fly through a tube that follows a
-// Koch snowflake, roll around the tube wall, avoid the spinning obstacles and
-// shoot them. The simulation is frame-rate independent (seconds, not frames)
-// and fully separated from rendering: each update() fills a FrameData block
-// (camera) and a list of Instances (model matrix + colour) for the renderer.
+// Fly through a tube that follows a Koch snowflake of level n, roll around the
+// tube wall, shoot the spinning mines. Two versions:
+//
+//   Survive  starts at n = 5. Every crash shrinks the snowflake: n - 1.
+//            A crash at n = 0 is game over: the craft breaks out into space.
+//   Escape   starts at n = 5. Every mine you shoot shrinks it: n - 1.
+//            A crash grows it back: n + 1 (up to 5). Shoot a mine at n = 0 and you
+//            break out into space: you win.
+//
+// The simulation is in seconds, not frames, and knows nothing about the GPU:
+// each update() fills a FrameData block (camera) and a list of Instances
+// (model matrix + colour) for the renderer.
 #pragma once
 
 #include "flight_path.hpp"
@@ -12,21 +19,24 @@
 
 #include <cstdint>
 #include <random>
+#include <unordered_map>
 #include <vector>
 
 namespace ff {
 
+enum class Mode : int { Survive = 0, Escape = 1 };
+enum class State : int { Flying = 0, Leaving = 1, Ended = 2 };
+enum class ViewMode : int { Chase = 0, Top = 1 };
+
 struct Settings {
-    // Each crash into a mine grows the snowflake by one fractal level (n+1).
-    // The edge is 3^n segments long, so the tube's straight pieces stay the
-    // same length at every level: n = 3 gives 2016's edgeLength of 30000.
-    float segmentLength = 30000.0f / 27.0f;
-    int startDepth = 1;
-    int maxDepth = 4;              // depth 5 would need ~100 MB: too much for phones
-    float tubeRadius = 120.0f;     // as in 2016 ("radiusOfSegment")
+    float segmentLength = 30000.0f / 27.0f;  // n = 3 gives 2016's edgeLength of 30000
+    float tubeRadius = 120.0f;               // as in 2016 ("radiusOfSegment")
     int ringSegments = 20;
     float ringSpacing = 50.0f;
-    float obstacleSpacing = 1000.0f;  // 2016: edgeLength / edgePartition
+    int startDepth = 5;            // 3072 corners; the code handles up to n = 10 (3.1 million)
+    int maxDepth = 5;
+    std::int64_t loopLimit = 768;  // up to this many segments the whole loop is built (n <= 4)
+    int windowSegments = 160;      // above it: a window of segments around the player
 };
 
 struct Input {
@@ -47,18 +57,20 @@ struct FrameData {
     glm::vec4 eye;     // xyz
     glm::vec4 light;   // xyz
     glm::vec4 params;  // fogNear, fogFar, time, hitFlash
+    glm::vec4 space;   // stars 0..1, state, 0, 0
 };
-
-enum class ViewMode : int { Chase = 0, Top = 1 };
 
 class Game {
 public:
-    explicit Game(std::uint32_t seed, const Settings& settings = {});
+    Game(std::uint32_t seed, Mode mode, const Settings& settings = {});
 
     void update(float dt, const Input& input, float aspect);
     void setView(ViewMode mode) { view_ = mode; }
-    void grow();  // next fractal level (called on collision)
+    void setDepth(int depth);  // jump to another level, keeping the place in the lap
 
+    [[nodiscard]] Mode mode() const { return mode_; }
+    [[nodiscard]] State state() const { return state_; }
+    [[nodiscard]] bool escaped() const { return escaped_; }  // true: won, false: game over
     [[nodiscard]] ViewMode view() const { return view_; }
     [[nodiscard]] const Settings& settings() const { return settings_; }
     [[nodiscard]] const FlightPath& path() const { return path_; }
@@ -67,43 +79,73 @@ public:
     [[nodiscard]] const FrameData& frame() const { return frame_; }
     [[nodiscard]] const std::vector<Instance>& instances() const { return instances_; }
 
-    [[nodiscard]] int score() const { return score_; }
-    [[nodiscard]] int bumps() const { return bumps_; }
-    [[nodiscard]] int laps() const { return laps_; }
-    [[nodiscard]] float speed() const { return speed_; }
-    [[nodiscard]] float distance() const { return s_; }
-    [[nodiscard]] float lapProgress() const { return s_ / path_.length(); }
-    [[nodiscard]] int playerRing() const { return static_cast<int>(s_ / path_.spacing()); }
-    [[nodiscard]] int obstaclesAlive() const;
     [[nodiscard]] int depth() const { return depth_; }
     [[nodiscard]] int worldVersion() const { return worldVersion_; }  // changes when the tube is rebuilt
+    [[nodiscard]] bool wholeLoop() const { return path_.closed(); }
+    [[nodiscard]] int score() const { return score_; }
+    [[nodiscard]] int bumps() const { return bumps_; }
+    [[nodiscard]] float time() const { return flightTime_; }
+    [[nodiscard]] float speed() const { return speed_; }
+    [[nodiscard]] float distance() const { return s_; }
+    [[nodiscard]] double lapProgress() const;
+    [[nodiscard]] int playerRing() const { return path_.sampleIndex(s_); }
+    [[nodiscard]] int minesInWorld() const;
 
 private:
-    struct Obstacle { float s, angle, spin, respawn; glm::vec3 color; };
+    struct Mine { float s, angle; glm::vec3 color; std::int64_t id; };
     struct Missile { float s, angle, speed, travelled; };
     struct Particle { glm::vec3 pos, vel, color; float life, maxLife; };
 
-    void buildWorld(int depth);
+    // world
+    void build(int depth, std::int64_t segment, float fraction);
+    void makeWindow();
+    void shiftWindow(int segments);
+    [[nodiscard]] int unitAt(float s) const;
+    [[nodiscard]] std::int64_t globalSegment(int unit) const;
+    [[nodiscard]] float unitLength(int unit) const;
+    [[nodiscard]] bool mineAt(int unit, Mine& out) const;
+    void clearMinesAround(std::int64_t segment);
+
+    // events
+    void shrinkOrGrow(int step);
+    void leave(bool escaped);
+
     [[nodiscard]] glm::vec3 radial(const PathFrame& f, float angle) const;
     [[nodiscard]] glm::vec3 orbitPos(float s, float angle) const;
     [[nodiscard]] float chord(float a, float b) const;
     void explode(glm::vec3 at, glm::vec3 color, int count);
     void updateCamera(float aspect);
     void buildInstances();
+    void pushCraft(const glm::mat4& base, float trail);
     void push(const glm::mat4& m, glm::vec4 c) { instances_.push_back({m, c}); }
 
     Settings settings_;
+    Mode mode_;
+    std::uint64_t seed_;
+    std::mt19937 rng_;
+
+    // the part of the snowflake that exists right now
+    int depth_ = 0;
+    std::int64_t firstSegment_ = 0;   // global number of the window's first segment
+    double windowStartS_ = 0.0;       // absolute distance of the window start in this lap
+    std::vector<glm::vec2> segStart_; // start point of each window segment
+    std::vector<float> unitS_;        // s of each segment's midpoint (where its mine sits)
     FlightPath path_;
     TubeMesh tube_;
     SphereMesh sphere_;
-    std::mt19937 rng_;
+    int worldVersion_ = 0;
+    std::unordered_map<std::int64_t, float> cleared_;  // segment -> time its mine returns
 
+    State state_ = State::Flying;
+    bool escaped_ = false;
     float s_ = 0.0f, roll_ = 0.0f, speed_ = 0.0f, steer_ = 0.0f;
-    float time_ = 0.0f, cooldown_ = 0.0f, flash_ = 0.0f;
-    int score_ = 0, bumps_ = 0, laps_ = 0, depth_ = 0, worldVersion_ = 0;
+    float time_ = 0.0f, flightTime_ = 0.0f, cooldown_ = 0.0f, flash_ = 0.0f, leaveT_ = 0.0f;
+    glm::vec3 leaveP_{0.0f}, leaveT0_{0.0f}, leaveSide_{0.0f};
+    float leaveSpeed_ = 0.0f, leaveRoll_ = 0.0f;
+    glm::vec3 lastEye_{0.0f}, lastTarget_{0.0f}, lastUp_{0.0f, 1.0f, 0.0f};
+    int score_ = 0, bumps_ = 0;
     ViewMode view_ = ViewMode::Chase;
 
-    std::vector<Obstacle> obstacles_;
     std::vector<Missile> missiles_;
     std::vector<Particle> particles_;
     std::vector<Instance> instances_;

@@ -13,15 +13,19 @@
 namespace ff {
 
 // Interleaved vertex: position(3) normal(3) uv(2)
+// uv.u = angle around the tube 0..1, uv.v = ring number along the path
 struct TubeMesh {
     static constexpr int kFloatsPerVertex = 8;
     std::vector<float> vertices;
-    std::vector<std::uint32_t> triangles;  // segments * 6 indices per ring
-    std::vector<std::uint32_t> lines;      // segments * 4 indices per ring
+    std::vector<std::uint32_t> triangles;  // segments * 6 indices per strip
+    std::vector<std::uint32_t> lines;      // segments * 4 indices per strip
     int rings = 0;
+    int strips = 0;     // ring-to-ring connections: rings on a loop, rings - 1 on an open window
     int segments = 0;
 
-    static TubeMesh build(const FlightPath& path, float radius, int segments);
+    // ringOffset: absolute ring number of the first ring (keeps colours
+    // continuous when the window moves); stored as uv.v modulo 40000.
+    static TubeMesh build(const FlightPath& path, float radius, int segments, double ringOffset = 0.0);
 };
 
 // Interleaved vertex: position(3) normal(3), unit sphere

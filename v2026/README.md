@@ -2,7 +2,12 @@
 
 A rewrite of the 2016 Game Lab project (one folder up, left as it was) in modern C++ that runs in any browser, phones included.
 
-You fly through a tube that follows a Koch snowflake. You roll around the tube wall and shoot the spinning mines. **Every crash into a mine grows the snowflake one fractal level** (n = 1 → 4). The tube radius (120) and the length of each straight piece stay the same, so the whole world gets four times longer per level. Level 3 is exactly the 2016 world (edge 30 000). It stops at level 4 because level 5 would need about 100 MB, too much for a phone.
+You fly through a tube that follows a Koch snowflake of level n, roll around the tube wall and shoot the spinning mines. Two versions, both starting at n = 5:
+
+- **Survive**: every crash into a mine shrinks the snowflake (n − 1). Crash at n = 0 and you are thrown out into space: game over.
+- **Escape**: every mine you shoot shrinks it (n − 1), a crash grows it back (n + 1, up to 5). Shoot a mine at n = 0 to break out into space: you win.
+
+Moving between levels keeps your place in the lap: at n − 1 four segments merge into one. The tube radius (120) and the straight pieces stay the same size at every level, so each level is about 4× longer than the one below. n = 3 is exactly the 2016 world (edge 30 000).
 
 ## What changed from 2016
 
@@ -13,6 +18,7 @@ You fly through a tube that follows a Koch snowflake. You roll around the tube w
 | Geometry, game logic and GL calls mixed together | `src/core` is pure C++20 with no graphics API; the renderer is separate |
 | Old glm (angles in degrees), FreeType, nvImage, DLLs in the repo | glm 1.0.1 (radians) fetched by CMake; no other libraries |
 | Speed tied to the frame rate | Time-based simulation (units per second) |
+| Whole snowflake built as one vertex list (fixed n = 3) | The heading of any segment comes from a formula on its number, so only the segments near the player are built: any n up to 10 (3.1 million corners) runs on a phone |
 | Corners patched with fixed point sets | True circular fillets, path resampled evenly; everything addressed by distance along the path |
 | Projectile flies straight until it hits the wall; obstacle hits commented out | Missiles follow the tube, swept collision tests (no tunnelling), hits and bumps counted |
 | Keyboard only | Touch joystick + Fire button, keyboard still works |
@@ -53,6 +59,6 @@ cmake -B build-native && cmake --build build-native && ctest --test-dir build-na
 
 - Drag anywhere: left/right rolls around the tube, up/down changes speed.
 - Fire: hold to shoot.
-- Map / Fly: switch to the top view and back.
+- Map / Fly: switch to the top view and back (at n ≥ 5 it shows the part of the snowflake that is built).
 - 2016 / 2026: switch between the classic wireframe and the new look.
-- Keyboard: A/D roll · W/S speed · Space fire · 1/2 view · C style · G grow (test shortcut).
+- Keyboard: A/D roll · W/S speed · Space fire · 1/2 view · C style · G n − 1 (test shortcut).

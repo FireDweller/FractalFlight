@@ -5,9 +5,10 @@
 
 namespace ff {
 
-TubeMesh TubeMesh::build(const FlightPath& path, float radius, int segments) {
+TubeMesh TubeMesh::build(const FlightPath& path, float radius, int segments, double ringOffset) {
     TubeMesh m;
     m.rings = path.sampleCount();
+    m.strips = path.closed() ? m.rings : m.rings - 1;
     m.segments = segments;
     m.vertices.reserve(size_t(m.rings) * segments * kFloatsPerVertex);
     m.triangles.reserve(size_t(m.rings) * segments * 6);
@@ -15,19 +16,20 @@ TubeMesh TubeMesh::build(const FlightPath& path, float radius, int segments) {
 
     const float twoPi = 2.0f * std::numbers::pi_v<float>;
     for (int i = 0; i < m.rings; ++i) {
-        const PathFrame f = path.frame(float(i) * path.spacing());
+        const PathFrame f = path.frame(path.phase() + float(i) * path.spacing());
+        const float v = float(std::fmod(ringOffset + double(i), 40000.0));
         for (int j = 0; j < segments; ++j) {
             const float a = twoPi * float(j) / float(segments);
             const glm::vec3 dir = std::cos(a) * f.side + std::sin(a) * f.up;
             const glm::vec3 p = f.pos + dir * radius;
             const glm::vec3 n = -dir;  // we fly inside the tube
             m.vertices.insert(m.vertices.end(),
-                              {p.x, p.y, p.z, n.x, n.y, n.z, float(j) / float(segments), float(i)});
+                              {p.x, p.y, p.z, n.x, n.y, n.z, float(j) / float(segments), v});
         }
     }
 
     const auto S = std::uint32_t(segments);
-    for (int i = 0; i < m.rings; ++i) {
+    for (int i = 0; i < m.strips; ++i) {
         const std::uint32_t ring = std::uint32_t(i) * S;
         const std::uint32_t next = std::uint32_t((i + 1) % m.rings) * S;
         for (std::uint32_t j = 0; j < S; ++j) {
