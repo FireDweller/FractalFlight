@@ -25,15 +25,46 @@ bool frameOk(const ff::Game& g) {
 }  // namespace
 
 int main() {
-    // --- the snowflake formula ---
-    bool closes = true;
-    for (int n = 0; n <= 5; ++n) {
-        const ff::KochCurve c(n);
-        glm::vec2 end(0.0f);
-        for (std::int64_t k = 0; k < c.segments(); ++k) end += ff::headingVector(c.heading(k));
-        if (glm::length(end) > 1e-2f) closes = false;
+    // --- the snowflake rule, flat and 3D ---
+    for (float twist : {0.0f, 90.0f}) {
+        bool closes = true, flat = true;
+        for (int n = 0; n <= 5; ++n) {
+            const ff::KochCurve c(n, twist);
+            glm::vec3 end(0.0f);
+            for (std::int64_t k = 0; k < c.segments(); ++k) {
+                end += c.direction(k);
+                if (std::abs(c.direction(k).y) > 1e-4f) flat = false;
+            }
+            if (glm::length(end) > 1e-2f) closes = false;
+        }
+        check(closes, twist == 0.0f ? "flat snowflake n = 0..5 closes on itself" : "3D snowflake n = 0..5 closes on itself");
+        check(twist == 0.0f ? flat : !flat, twist == 0.0f ? "flat snowflake stays in the plane" : "3D snowflake leaves the plane");
     }
-    check(closes, "Koch snowflake n = 0..5 closes on itself");
+    // the tube must never touch itself: segments that are not neighbours stay
+    // further apart than the tube's diameter (plus a margin)
+    for (float twist : {0.0f, 90.0f})
+        for (int n = 1; n <= 5; ++n) {
+            const auto p = ff::kochSnowflake(1111.11f, n, twist);
+            const size_t m = p.size();
+            float closest = 1e30f;
+            auto segDist = [](glm::vec3 a0, glm::vec3 a1, glm::vec3 b0, glm::vec3 b1) {
+                float best = 1e30f;  // sampled: good enough at 1/16 of a segment
+                for (int i = 0; i <= 16; ++i)
+                    for (int j = 0; j <= 16; ++j)
+                        best = std::min(best, glm::distance(glm::mix(a0, a1, i / 16.0f), glm::mix(b0, b1, j / 16.0f)));
+                return best;
+            };
+            for (size_t i = 0; i < m; ++i)
+                for (size_t j = i + 3; j < m; ++j) {
+                    if (m - (j - i) < 3) continue;  // neighbours across the seam
+                    const glm::vec3 a0 = p[i], a1 = p[(i + 1) % m], b0 = p[j], b1 = p[(j + 1) % m];
+                    const float mid = glm::distance((a0 + a1) * 0.5f, (b0 + b1) * 0.5f);
+                    if (mid > 2.0f * 1111.11f + closest) continue;
+                    closest = std::min(closest, segDist(a0, a1, b0, b1));
+                }
+            std::printf("      %s n = %d: closest non-neighbour segments %.0f units apart\n", twist == 0.0f ? "flat" : "3D  ", n, closest);
+            if (n == 5) check(closest > 2.0f * 120.0f + 60.0f, twist == 0.0f ? "flat tube never touches itself" : "3D tube never touches itself");
+        }
     check(ff::KochCurve(5).segments() == 3072 && ff::KochCurve(10).segments() == 3145728, "3 * 4^n segments");
 
     // --- a whole loop (n <= 4) ---

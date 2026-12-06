@@ -50,7 +50,6 @@ std::uint64_t mix64(std::uint64_t x) {  // splitmix64
     return x ^ (x >> 31);
 }
 
-glm::vec3 to3(glm::vec2 p) { return {p.x, 0.0f, p.y}; }
 float smooth(float a, float b, float x) {
     const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -63,7 +62,7 @@ Game::Game(std::uint32_t seed, Mode mode, const Settings& settings)
       mode_(mode),
       seed_(mix64(seed)),
       rng_(seed),
-      path_({{0, 0}, {1, 0}}, false, 1.0f, 1.0f),
+      path_({glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f)}, false, 1.0f, 1.0f),
       sphere_(SphereMesh::build(18, 12)),
       speed_(kCruise) {
     build(settings.startDepth, 0, 0.5f);
@@ -76,12 +75,12 @@ Game::Game(std::uint32_t seed, Mode mode, const Settings& settings)
 
 void Game::build(int depth, std::int64_t segment, float fraction) {
     depth_ = std::clamp(depth, 0, settings_.maxDepth);
-    const std::int64_t n = KochCurve(depth_).segments();
+    const std::int64_t n = curve().segments();
     segment = mod(segment, n);
     const bool loop = n <= settings_.loopLimit;
     firstSegment_ = loop ? 0 : mod(segment - settings_.windowSegments / 4, n);
     windowStartS_ = double(firstSegment_) * settings_.segmentLength;
-    makeWindow();
+    makeWindow({0.0f, 1.0f, 0.0f});
 
     const int unit = int(mod(segment - firstSegment_, n));
     s_ = path_.wrap(unitS_[unit] + std::clamp(fraction, 0.0f, 1.0f) * unitLength(unit));
@@ -90,19 +89,19 @@ void Game::build(int depth, std::int64_t segment, float fraction) {
     flashes_.clear();
 }
 
-void Game::makeWindow() {
-    const KochCurve curve(depth_);
+void Game::makeWindow(glm::vec3 startUp) {
+    const KochCurve curve = this->curve();
     const std::int64_t n = curve.segments();
     const bool loop = n <= settings_.loopLimit;
     const int w = loop ? int(n) : settings_.windowSegments;
     const float L = settings_.segmentLength;
 
     // walk the snowflake from the window's first segment
-    segStart_.assign(1, glm::vec2(0.0f));
-    std::vector<glm::vec2> pts;
+    segStart_.assign(1, glm::vec3(0.0f));
+    std::vector<glm::vec3> pts;
     for (int i = 0; i < w; ++i) {
-        const glm::vec2 d = headingVector(curve.heading(firstSegment_ + i)) * L;
-        const glm::vec2 a = segStart_.back();
+        const glm::vec3 d = curve.direction(firstSegment_ + i) * L;
+        const glm::vec3 a = segStart_.back();
         segStart_.push_back(a + d);
         pts.push_back(a + d * 0.5f);                  // segment middle: a mine lives here
         if (loop || i + 1 < w) pts.push_back(a + d);  // corner
@@ -113,7 +112,7 @@ void Game::makeWindow() {
         phase = float(std::fmod(windowStartS_, double(settings_.ringSpacing)));
         phase = phase > 0.0f ? settings_.ringSpacing - phase : 0.0f;
     }
-    path_ = FlightPath(pts, loop, settings_.tubeRadius * 2.0f, settings_.ringSpacing, phase);
+    path_ = FlightPath(pts, loop, settings_.tubeRadius * 2.0f, settings_.ringSpacing, phase, startUp);
     tube_ = TubeMesh::build(path_, settings_.tubeRadius, settings_.ringSegments,
                             (windowStartS_ + phase) / settings_.ringSpacing);
     unitS_.resize(w);
@@ -123,11 +122,12 @@ void Game::makeWindow() {
 
 // Move the window forward: only the segments near the player exist.
 void Game::shiftWindow(int segments) {
-    const glm::vec3 offset = to3(segStart_[segments]);
+    const glm::vec3 offset = segStart_[segments];
     const float ds = unitS_[segments];
-    firstSegment_ = mod(firstSegment_ + segments, KochCurve(depth_).segments());
+    const glm::vec3 up = path_.frame(ds).up;  // keep the tube's "up" continuous
+    firstSegment_ = mod(firstSegment_ + segments, curve().segments());
     windowStartS_ += ds;
-    makeWindow();
+    makeWindow(up);
 
     s_ -= ds;
     for (auto& m : missiles_) m.s -= ds;
@@ -146,7 +146,7 @@ int Game::unitAt(float s) const {
 }
 
 std::int64_t Game::globalSegment(int unit) const {
-    return mod(firstSegment_ + unit, KochCurve(depth_).segments());
+    return mod(firstSegment_ + unit, curve().segments());
 }
 
 float Game::unitLength(int unit) const {
@@ -175,7 +175,7 @@ bool Game::mineAt(int unit, Mine& out) const {
 
 void Game::clearMinesAround(std::int64_t segment) {
     cleared_.clear();
-    const std::int64_t n = KochCurve(depth_).segments();
+    const std::int64_t n = curve().segments();
     for (int d = 0; d <= 2; ++d) cleared_[mod(segment + d, n)] = time_ + kRespawn;
 }
 
@@ -189,7 +189,7 @@ int Game::minesInWorld() const {
 double Game::lapProgress() const {
     const int u = unitAt(s_);
     const float f = std::clamp(path_.delta(s_, unitS_[u]) / unitLength(u), 0.0f, 1.0f);
-    return (double(globalSegment(u)) + f) / double(KochCurve(depth_).segments());
+    return (double(globalSegment(u)) + f) / double(curve().segments());
 }
 
 void Game::setDepth(int depth) {
@@ -417,9 +417,10 @@ void Game::updateCamera(float aspect) {
     } else {
         // 2016 "View 2": straight down onto the snowflake (or the window of it)
         const float half = std::min(fovY * 0.5f, std::atan(std::tan(fovY * 0.5f) * aspect));
-        const float h = path_.extent() * 1.08f / std::tan(half);
+        const float h = path_.extent() * 1.15f / std::tan(half);
         const glm::vec3 c = path_.centre();
-        const glm::vec3 eye = c + glm::vec3(0.0f, h, 0.0f);
+        // tilted 30 degrees, so the up/down bumps of the 3D snowflake show
+        const glm::vec3 eye = c + glm::vec3(0.0f, h * 0.866f, h * 0.5f);
         frame_.view = glm::lookAt(eye, c, glm::vec3(0.0f, 0.0f, -1.0f));
         frame_.proj = glm::perspective(fovY, aspect, h * 0.05f, h * 2.0f);
         frame_.eye = glm::vec4(eye, 1.0f);
@@ -497,7 +498,7 @@ void Game::buildInstances() {
         glm::mat4 base = glm::translate(glm::mat4(1.0f), f.pos + down * (R * kOrbit)) * basis;
         base = glm::rotate(base, -steer_ * 0.45f, glm::vec3(0.0f, 0.0f, 1.0f));  // bank into the roll
         base = glm::translate(base, glm::vec3(0.0f, 1.5f * std::sin(time_ * 3.0f), 0.0f));
-        if (top) base = glm::scale(base, glm::vec3(28.0f));
+        if (top) base = glm::scale(base, glm::vec3(path_.extent() / 600.0f));
         const float boost = std::clamp((speed_ - kCruise) / kBoost, -0.5f, 1.0f);
         pushCraft(base, top ? 0.0f : 9.0f + 6.0f * boost);
     } else {
@@ -526,7 +527,7 @@ void Game::buildInstances() {
         if (!top && state_ == State::Flying && (ahead < -300.0f || ahead > 3400.0f)) continue;
         const glm::vec3 p = orbitPos(m.s, m.angle);
         if (top) {
-            push(glm::scale(glm::translate(glm::mat4(1.0f), p), glm::vec3(160.0f)), glm::vec4(m.color, 0.8f));
+            push(glm::scale(glm::translate(glm::mat4(1.0f), p), glm::vec3(path_.extent() / 110.0f)), glm::vec4(m.color, 0.8f));
             continue;
         }
         const glm::mat4 base = glm::translate(glm::mat4(1.0f), p);
@@ -543,7 +544,7 @@ void Game::buildInstances() {
     // --- missiles ---
     for (const auto& m : missiles_) {
         const glm::vec3 p = orbitPos(m.s, m.angle);
-        push(glm::scale(glm::translate(glm::mat4(1.0f), p), glm::vec3(top ? 80.0f : kMissileRadius)),
+        push(glm::scale(glm::translate(glm::mat4(1.0f), p), glm::vec3(top ? path_.extent() / 220.0f : kMissileRadius)),
              glm::vec4(1.0f, 0.85f, 0.35f, 1.0f));
         if (!top) {
             const glm::vec3 q = orbitPos(m.s - 14.0f, m.angle);

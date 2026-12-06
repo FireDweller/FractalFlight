@@ -7,6 +7,11 @@ You fly through a tube that follows a Koch snowflake of level n, roll around the
 - **Survive**: every crash into a mine shrinks the snowflake (n − 1). Crash at n = 0 and you are thrown out into space: game over.
 - **Escape**: every mine you shoot shrinks it (n − 1), a crash grows it back (n + 1, up to 5). Shoot a mine at n = 0 to break out into space: you win.
 
+Two snowflakes to fly through, picked on the start screen:
+
+- **Koch 3D** (default): at every level the bumps are turned 90° around their segment, alternately one way and the other, so they go sideways, then up/down, then sideways… Turning the same way every level makes the tube run into itself from n = 3; the alternating rule keeps every part of the tube at least one segment (1111 units) from the rest, the same as the flat one. The tests check this for n = 1..5.
+- **Koch flat · 2016**: the flat snowflake of the original.
+
 Moving between levels keeps your place in the lap: at n − 1 four segments merge into one. The tube radius (120) and the straight pieces stay the same size at every level, so each level is about 4× longer than the one below. n = 3 is exactly the 2016 world (edge 30 000).
 
 ## What changed from 2016
@@ -19,7 +24,8 @@ Moving between levels keeps your place in the lap: at n − 1 four segments merg
 | Old glm (angles in degrees), FreeType, nvImage, DLLs in the repo | glm 1.0.1 (radians) fetched by CMake; no other libraries |
 | Speed tied to the frame rate | Time-based simulation (units per second) |
 | Whole snowflake built as one vertex list (fixed n = 3) | The heading of any segment comes from a formula on its number, so only the segments near the player are built: any n up to 10 (3.1 million corners) runs on a phone |
-| Corners patched with fixed point sets | True circular fillets, path resampled evenly; everything addressed by distance along the path |
+| Corners patched with fixed point sets | True circular fillets (in 3D), path resampled evenly; everything addressed by distance along the path |
+| Camera "up" fixed to the world | A twist-free frame carried along the path (parallel transport), so the tube can climb and dive |
 | Projectile flies straight until it hits the wall; obstacle hits commented out | Missiles follow the tube, swept collision tests (no tunnelling), hits and bumps counted |
 | One fixed light, linear fog to white | Dark tube lit only by the craft (headlight cone + engine glow), missiles and explosions; each light glows in the fog (scattering integrated per pixel) |
 | Keyboard only | Touch joystick + Fire button, keyboard still works |

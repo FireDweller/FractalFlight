@@ -13,8 +13,11 @@ std::unique_ptr<ff::Game> game;
 }
 
 // mode: 0 = Survive (crash -> n-1), 1 = Escape (hit -> n-1)
-FF_EXPORT(ff_init) void ff_init(unsigned seed, int mode) {
-    game = std::make_unique<ff::Game>(seed, static_cast<ff::Mode>(mode));
+// world: 0 = flat Koch snowflake (2016), 1 = 3D Koch snowflake
+FF_EXPORT(ff_init) void ff_init(unsigned seed, int mode, int world) {
+    ff::Settings settings;
+    settings.twistDegrees = world == 1 ? 90.0f : 0.0f;
+    game = std::make_unique<ff::Game>(seed, static_cast<ff::Mode>(mode), settings);
 }
 
 FF_EXPORT(ff_update) void ff_update(float dt, float steer, float throttle, int fire, float aspect) {

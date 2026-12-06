@@ -33,6 +33,7 @@ struct Settings {
     float tubeRadius = 120.0f;               // as in 2016 ("radiusOfSegment")
     int ringSegments = 20;
     float ringSpacing = 50.0f;
+    float twistDegrees = 90.0f;    // 3D: bumps turn 90 degrees per level; 0 = the flat 2016 snowflake
     int startDepth = 5;            // 3072 corners; the code handles up to n = 10 (3.1 million)
     int maxDepth = 5;
     std::int64_t loopLimit = 768;  // up to this many segments the whole loop is built (n <= 4)
@@ -109,7 +110,8 @@ private:
 
     // world
     void build(int depth, std::int64_t segment, float fraction);
-    void makeWindow();
+    void makeWindow(glm::vec3 startUp);
+    [[nodiscard]] KochCurve curve() const { return KochCurve(depth_, settings_.twistDegrees); }
     void shiftWindow(int segments);
     [[nodiscard]] int unitAt(float s) const;
     [[nodiscard]] std::int64_t globalSegment(int unit) const;
@@ -140,7 +142,7 @@ private:
     int depth_ = 0;
     std::int64_t firstSegment_ = 0;   // global number of the window's first segment
     double windowStartS_ = 0.0;       // absolute distance of the window start in this lap
-    std::vector<glm::vec2> segStart_; // start point of each window segment
+    std::vector<glm::vec3> segStart_; // start point of each window segment
     std::vector<float> unitS_;        // s of each segment's midpoint (where its mine sits)
     FlightPath path_;
     TubeMesh tube_;

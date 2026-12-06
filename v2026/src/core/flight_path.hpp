@@ -2,14 +2,20 @@
 //
 // The 2016 version built the whole snowflake as a vertex list with
 // glm::rotate (degrees) and patched the corners with fixed point sets.
-// Here the snowflake is described by a formula: the heading of any of its
-// 3 * 4^n segments is computed directly from the segment's number. That lets
-// the game fly through levels up to n = 10 (3.1 million corners) while only
-// building the few hundred segments around the player.
+// Here the snowflake is described by a rule: the direction of any of its
+// 3 * 4^n segments is computed from the segment's number, by following its
+// base-4 digits down the levels. That lets the game fly through levels up to
+// n = 10 (3.1 million corners) while building only the segments near the
+// player.
+//
+// 3D: at every level the plane of the bumps is turned by `twist` degrees
+// around the segment (+ and - on alternate levels), so with 90 degrees the
+// bumps alternate between sideways and up/down. With 0 it is the flat
+// snowflake of 2016.
 //
 // FlightPath turns a polyline into a smooth curve (circular fillets at the
-// corners) sampled at a fixed spacing. Everything that moves is addressed by
-// s, the distance travelled along that curve.
+// corners) sampled at a fixed spacing, with a twist-free frame carried along
+// it. Everything that moves is addressed by s, the distance along the curve.
 #pragma once
 
 #include <glm/glm.hpp>
@@ -20,37 +26,38 @@ namespace ff {
 
 class KochCurve {
 public:
-    explicit KochCurve(int depth) : depth_(depth) {}
+    explicit KochCurve(int depth, float twistDegrees = 0.0f) : depth_(depth), twist_(twistDegrees) {}
     [[nodiscard]] int depth() const { return depth_; }
     [[nodiscard]] std::int64_t segments() const { return std::int64_t(3) << (2 * depth_); }  // 3 * 4^n
-    // Heading of segment k in steps of 60 degrees (0..5). Counter-clockwise
-    // snowflake, bumps pointing outwards.
-    [[nodiscard]] int heading(std::int64_t k) const;
+    // Unit direction of segment k. The base triangle lies in the XZ plane,
+    // counter-clockwise seen from above, bumps pointing outwards.
+    [[nodiscard]] glm::vec3 direction(std::int64_t k) const;
 
 private:
     int depth_;
+    float twist_;
 };
 
-glm::vec2 headingVector(int heading);  // unit vector for a 60-degree step
-
-// Whole snowflake as a polygon (only sensible for small depths).
-std::vector<glm::vec2> kochSnowflake(float segmentLength, int depth);
+// Whole snowflake as corner points (only sensible for small depths).
+std::vector<glm::vec3> kochSnowflake(float segmentLength, int depth, float twistDegrees = 0.0f);
 
 struct PathFrame {
     glm::vec3 pos;      // point on the path centre line
     glm::vec3 tangent;  // direction of travel
     glm::vec3 side;     // right-hand side
-    glm::vec3 up;       // world up (the snowflake lies flat)
+    glm::vec3 up;       // the tube's "up", carried along without twisting
 };
 
 class FlightPath {
 public:
-    // points: polyline in the XZ plane (x,y = x,z). Corners are rounded with
-    // filletRadius; vertices that are not corners are left where they are.
+    // points: polyline. Corners are rounded with filletRadius; points that
+    // are not corners stay where they are.
     // closed: the polyline is a loop. Open paths keep their end points.
     // phase: arc length of the first sample (open paths), so that samples of
     // overlapping windows land on exactly the same spots.
-    FlightPath(const std::vector<glm::vec2>& points, bool closed, float filletRadius, float spacing, float phase = 0.0f);
+    // startUp: the frame's "up" at the start (carried over between windows).
+    FlightPath(const std::vector<glm::vec3>& points, bool closed, float filletRadius, float spacing,
+               float phase = 0.0f, glm::vec3 startUp = {0.0f, 1.0f, 0.0f});
 
     [[nodiscard]] bool closed() const { return closed_; }
     [[nodiscard]] float length() const { return length_; }
@@ -72,6 +79,7 @@ public:
 private:
     std::vector<glm::vec3> points_;
     std::vector<glm::vec3> tangents_;
+    std::vector<glm::vec3> ups_;
     std::vector<float> vertexS_;
     bool closed_ = true;
     float length_ = 0.0f;

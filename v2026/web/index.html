@@ -52,6 +52,9 @@
   #intro li b { color: var(--fg); display: inline-block; min-width: 92px; }
   #intro li { color: var(--dim); }
   .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 18px; }
+  .worlds { display: flex; gap: 8px; margin: 0 0 12px; }
+  .btn.world { position: static; padding: 8px 14px; font-size: 12px; letter-spacing: .08em; text-transform: none; opacity: .55; }
+  .btn.world.on { opacity: 1; background: rgba(95,227,255,.14); }
   .btn.mode { position: static; border-radius: 14px; padding: 12px; text-align: left; text-transform: none; letter-spacing: 0; }
   .btn.mode b { display: block; font-size: 16px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px; }
   .btn.mode span { color: var(--dim); font-size: 12px; }
@@ -91,7 +94,11 @@
 
 <div id="intro"><div class="card">
   <h1>FRACTAL FLIGHT <em>2026</em></h1>
-  <p>Fly through a tube that follows a Koch snowflake, level n&nbsp;=&nbsp;5. Pick a version:</p>
+  <p>Fly through a tube that follows a Koch snowflake, level n&nbsp;=&nbsp;5.</p>
+  <div class="worlds" role="radiogroup" aria-label="Snowflake">
+    <button class="btn world on" data-world="1" role="radio" aria-checked="true">Koch 3D</button>
+    <button class="btn world" data-world="0" role="radio" aria-checked="false">Koch flat · 2016</button>
+  </div>
   <div class="modes">
     <button class="btn mode" data-mode="0"><b>Survive</b><span>Every crash: n − 1. Crash at n&nbsp;=&nbsp;0 and you're thrown out into space. Game over.</span></button>
     <button class="btn mode" data-mode="1"><b>Escape</b><span>Every mine you shoot: n − 1. A crash: n + 1. Shoot one at n&nbsp;=&nbsp;0 to break out into space.</span></button>
@@ -287,8 +294,8 @@ async function loadWasm() {
 
   let ff;
   try { ff = await loadWasm(); } catch (e) { return fail("Could not start WebAssembly: " + e.message); }
-  let mode = 0;
-  ff.ff_init((Math.random() * 1e9) >>> 0, mode);
+  let mode = 0, world = 1;
+  ff.ff_init((Math.random() * 1e9) >>> 0, mode, world);
 
   let tubeProg, lineProg, objProg, starProg;
   try {
@@ -412,15 +419,23 @@ async function loadWasm() {
 
   function start(m) {
     mode = m;
-    ff.ff_init((Math.random() * 1e9) >>> 0, mode);
+    ff.ff_init((Math.random() * 1e9) >>> 0, mode, world);
     worldVersion = -1; shownDepth = -1; topView = false; $("view").textContent = "Map";
     syncWorld();
     started = true; ended = false;
     $("intro").style.display = "none"; $("end").hidden = true;
-    $("mode").textContent = mode === 0 ? "SURVIVE · crash = n−1" : "ESCAPE · hit = n−1";
+    $("mode").textContent = (world ? "3D · " : "FLAT · ") + (mode === 0 ? "SURVIVE · crash = n−1" : "ESCAPE · hit = n−1");
   }
   let ended = false;
   for (const b of document.querySelectorAll(".btn.mode")) b.addEventListener("click", () => start(+b.dataset.mode));
+  for (const b of document.querySelectorAll(".btn.world")) b.addEventListener("click", () => {
+    world = +b.dataset.world;
+    for (const o of document.querySelectorAll(".btn.world")) {
+      o.classList.toggle("on", o === b); o.setAttribute("aria-checked", o === b ? "true" : "false");
+    }
+    ff.ff_init((Math.random() * 1e9) >>> 0, 0, world);   // the cruise behind the menu shows the chosen snowflake
+    worldVersion = -1; shownDepth = -1;
+  });
 
   function showEnd() {
     ended = true;
