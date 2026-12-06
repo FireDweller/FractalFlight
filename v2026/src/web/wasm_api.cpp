@@ -41,7 +41,7 @@ FF_EXPORT(ff_sphere_indices) const unsigned* ff_sphere_indices() { return game->
 FF_EXPORT(ff_sphere_index_count) int ff_sphere_index_count() { return int(game->sphere().indices.size()); }
 
 // per frame
-FF_EXPORT(ff_frame) const float* ff_frame() { return &game->frame().view[0][0]; }  // 48 floats
+FF_EXPORT(ff_frame) const float* ff_frame() { return &game->frame().view[0][0]; }  // 120 floats: see FrameData
 FF_EXPORT(ff_instances) const float* ff_instances() { return &game->instances().front().model[0][0]; }
 FF_EXPORT(ff_instance_count) int ff_instance_count() { return int(game->instances().size()); }
 FF_EXPORT(ff_player_ring) int ff_player_ring() { return game->playerRing(); }

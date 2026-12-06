@@ -21,6 +21,7 @@ Moving between levels keeps your place in the lap: at n − 1 four segments merg
 | Whole snowflake built as one vertex list (fixed n = 3) | The heading of any segment comes from a formula on its number, so only the segments near the player are built: any n up to 10 (3.1 million corners) runs on a phone |
 | Corners patched with fixed point sets | True circular fillets, path resampled evenly; everything addressed by distance along the path |
 | Projectile flies straight until it hits the wall; obstacle hits commented out | Missiles follow the tube, swept collision tests (no tunnelling), hits and bumps counted |
+| One fixed light, linear fog to white | Dark tube lit only by the craft (headlight cone + engine glow), missiles and explosions; each light glows in the fog (scattering integrated per pixel) |
 | Keyboard only | Touch joystick + Fire button, keyboard still works |
 
 Kept from 2016: the chase camera whose "up" follows your roll, the top view of the whole snowflake ("Map", 2016's View 2), obstacles spinning around the tube axis at random speeds, and the black-on-white wireframe look (the "2016" button).

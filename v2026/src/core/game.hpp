@@ -51,13 +51,23 @@ struct Instance {
     glm::vec4 color;
 };
 
+// A light that also glows in the fog: the engine, missiles, explosions.
+struct PointLight {
+    glm::vec4 posRadius;       // xyz, reach
+    glm::vec4 colorIntensity;  // rgb, strength
+};
+
 struct FrameData {
+    static constexpr int kMaxLights = 8;
     glm::mat4 view;
     glm::mat4 proj;
-    glm::vec4 eye;     // xyz
-    glm::vec4 light;   // xyz
-    glm::vec4 params;  // fogNear, fogFar, time, hitFlash
-    glm::vec4 space;   // stars 0..1, state, 0, 0
+    glm::vec4 eye;      // xyz
+    glm::vec4 light;    // xyz: soft fill light
+    glm::vec4 params;   // fogNear, fogFar, time, hitFlash
+    glm::vec4 space;    // stars 0..1, state, light count, fog density
+    glm::vec4 spotPos;  // the craft's headlight: xyz, cos(cone)
+    glm::vec4 spotDir;  // xyz, strength
+    PointLight lights[kMaxLights];
 };
 
 class Game {
@@ -95,6 +105,7 @@ private:
     struct Mine { float s, angle; glm::vec3 color; std::int64_t id; };
     struct Missile { float s, angle, speed, travelled; };
     struct Particle { glm::vec3 pos, vel, color; float life, maxLife; };
+    struct Flash { glm::vec3 pos, color; float life, maxLife; };
 
     // world
     void build(int depth, std::int64_t segment, float fraction);
@@ -115,6 +126,7 @@ private:
     [[nodiscard]] float chord(float a, float b) const;
     void explode(glm::vec3 at, glm::vec3 color, int count);
     void updateCamera(float aspect);
+    void updateLights();
     void buildInstances();
     void pushCraft(const glm::mat4& base, float trail);
     void push(const glm::mat4& m, glm::vec4 c) { instances_.push_back({m, c}); }
@@ -148,6 +160,7 @@ private:
 
     std::vector<Missile> missiles_;
     std::vector<Particle> particles_;
+    std::vector<Flash> flashes_;
     std::vector<Instance> instances_;
     FrameData frame_{};
 };

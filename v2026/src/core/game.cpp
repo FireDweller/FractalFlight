@@ -87,6 +87,7 @@ void Game::build(int depth, std::int64_t segment, float fraction) {
     s_ = path_.wrap(unitS_[unit] + std::clamp(fraction, 0.0f, 1.0f) * unitLength(unit));
     missiles_.clear();
     particles_.clear();
+    flashes_.clear();
 }
 
 void Game::makeWindow() {
@@ -132,6 +133,7 @@ void Game::shiftWindow(int segments) {
     for (auto& m : missiles_) m.s -= ds;
     std::erase_if(missiles_, [](const Missile& m) { return m.s < 0.0f; });
     for (auto& p : particles_) p.pos -= offset;
+    for (auto& f : flashes_) f.pos -= offset;
     lastEye_ -= offset;
     lastTarget_ -= offset;
 }
@@ -250,6 +252,7 @@ float Game::chord(float a, float b) const {
 }
 
 void Game::explode(glm::vec3 at, glm::vec3 colour, int count) {
+    flashes_.push_back({at, glm::mix(colour, glm::vec3(1.0f, 0.8f, 0.55f), 0.5f), 0.7f, 0.7f});
     std::uniform_real_distribution<float> u(-1.0f, 1.0f);
     for (int i = 0; i < count; ++i) {
         glm::vec3 v(u(rng_), u(rng_), u(rng_));
@@ -355,9 +358,12 @@ void Game::update(float dt, const Input& input, float aspect) {
         p.life -= dt;
     }
     std::erase_if(particles_, [](const Particle& p) { return p.life <= 0.0f; });
+    for (auto& f : flashes_) f.life -= dt;
+    std::erase_if(flashes_, [](const Flash& f) { return f.life <= 0.0f; });
 
     flash_ = std::max(0.0f, flash_ - dt * 2.0f);
     updateCamera(aspect);
+    updateLights();
     buildInstances();
 }
 
@@ -420,6 +426,44 @@ void Game::updateCamera(float aspect) {
         frame_.light = glm::vec4(c + glm::vec3(0.0f, h, 0.0f), 1.0f);
         frame_.params = {1e9f, 2e9f, time_, flash_};
     }
+}
+
+// ---------------------------------------------------------------- lights
+
+// The tube is dark: what you see is lit by the craft (headlight + engine),
+// the missiles and the explosions. All of them also glow in the fog.
+void Game::updateLights() {
+    int n = 0;
+    auto add = [&](glm::vec3 p, float reach, glm::vec3 c, float strength) {
+        if (n < FrameData::kMaxLights) frame_.lights[n++] = {glm::vec4(p, reach), glm::vec4(c, strength)};
+    };
+
+    glm::vec3 craft, forward;
+    if (state_ == State::Flying) {
+        const PathFrame f = path_.frame(s_);
+        craft = f.pos + radial(f, roll_) * (settings_.tubeRadius * kOrbit);
+        const glm::vec3 ahead = path_.frame(s_ + 260.0f).pos;  // aim down the tube
+        forward = glm::normalize(ahead - craft);
+    } else {
+        const float t = leaveT_;
+        const glm::vec3 Y(0.0f, 1.0f, 0.0f);
+        craft = leaveP_ + leaveT0_ * (leaveSpeed_ * t) + Y * (320.0f * t * t);
+        forward = glm::normalize(leaveT0_ * leaveSpeed_ + Y * (640.0f * t));
+    }
+    const bool top = view_ == ViewMode::Top;
+    const float boost = std::clamp((speed_ - kCruise) / kBoost, 0.0f, 1.0f);
+    frame_.spotPos = glm::vec4(craft + forward * 20.0f, std::cos(glm::radians(24.0f)));
+    frame_.spotDir = glm::vec4(forward, top ? 0.0f : 1.0f);
+
+    add(craft - forward * 26.0f, 230.0f + 120.0f * boost, {0.35f, 0.85f, 1.0f}, 1.1f + 0.8f * boost);  // engine
+    for (const auto& f : flashes_) {
+        const float k = f.life / f.maxLife;
+        add(f.pos, 520.0f, f.color, 3.2f * k * k);
+    }
+    for (const auto& m : missiles_) add(orbitPos(m.s, m.angle), 170.0f, {1.0f, 0.72f, 0.32f}, 1.3f);
+
+    frame_.space.z = float(n);
+    frame_.space.w = state_ == State::Flying ? (top ? 0.0f : 0.00085f) : 0.00085f * (1.0f - smooth(0.5f, 3.0f, leaveT_));
 }
 
 // ---------------------------------------------------------------- instances
