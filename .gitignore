@@ -243,3 +243,6 @@ ModelManifest.xml
 
 # FAKE - F# Make
 .fake/
+# Fractal Flight 2026 build output
+v2026/build/
+v2026/build-native/

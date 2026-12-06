@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#07080d">
+<title>Fractal Flight 2026</title>
+<style>
+  :root { --fg: #e8ecf5; --dim: #8a93a8; --accent: #5fe3ff; --hot: #ff5a7a; --bg: #07080d; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
+    font: 500 14px/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace; touch-action: none;
+    -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  body.classic { --fg: #111; --dim: #555; --accent: #111; --hot: #c00; --bg: #fff; }
+
+  #hud { position: fixed; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; gap: 12px;
+    padding: calc(env(safe-area-inset-top) + 12px) 16px 0; pointer-events: none; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+  body.classic #hud { text-shadow: none; }
+  .stat b { display: block; font-size: 22px; letter-spacing: .02em; }
+  .stat span { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
+  .stat.right { text-align: right; }
+  #bar { position: fixed; left: 16px; right: 16px; top: calc(env(safe-area-inset-top) + 66px); height: 3px;
+    background: rgba(140,150,170,.25); border-radius: 2px; pointer-events: none; }
+  #bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; }
+
+  .btn { position: fixed; border: 1.5px solid var(--accent); color: var(--accent); background: rgba(10,14,24,.35);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-radius: 999px; font: inherit;
+    letter-spacing: .14em; text-transform: uppercase; touch-action: none; }
+  body.classic .btn { background: rgba(255,255,255,.7); }
+  .btn.small { top: calc(env(safe-area-inset-top) + 84px); padding: 7px 12px; font-size: 11px; }
+  #view { right: 16px; } #style { right: 96px; }
+  #fire { right: calc(env(safe-area-inset-right) + 22px); bottom: calc(env(safe-area-inset-bottom) + 28px);
+    width: 96px; height: 96px; font-size: 15px; border-color: var(--hot); color: var(--hot); }
+  #fire.on { background: rgba(255,90,122,.28); }
+
+  #stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%;
+    border: 1.5px solid rgba(140,160,190,.45); pointer-events: none; display: none; }
+  #stick i { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px;
+    border-radius: 50%; background: rgba(95,227,255,.35); border: 1.5px solid var(--accent); }
+  #hint { position: fixed; left: 16px; bottom: calc(env(safe-area-inset-bottom) + 24px); color: var(--dim);
+    font-size: 11px; pointer-events: none; max-width: 52%; }
+
+  #intro { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px;
+    background: radial-gradient(ellipse at center, rgba(7,8,13,.55), rgba(7,8,13,.92)); }
+  #intro .card { max-width: 420px; }
+  #intro h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: .06em; font-weight: 700; }
+  #intro h1 em { color: var(--accent); font-style: normal; }
+  #intro p { color: var(--dim); margin: 0 0 18px; }
+  #intro ul { list-style: none; padding: 0; margin: 0 0 22px; display: grid; gap: 6px; }
+  #intro li b { color: var(--fg); display: inline-block; min-width: 92px; }
+  #intro li { color: var(--dim); }
+  #go { position: static; padding: 14px 26px; font-size: 14px; }
+  #err { color: var(--hot); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="stat"><b id="score">0</b><span>hits</span></div>
+  <div class="stat"><b id="bumps">0</b><span>bumps</span></div>
+  <div class="stat"><b id="speed">0</b><span>speed</span></div>
+  <div class="stat right"><b id="fps">0</b><span>fps</span></div>
+</div>
+<div id="bar"><i></i></div>
+<button class="btn small" id="style">2016</button>
+<button class="btn small" id="view">Map</button>
+<button class="btn" id="fire">Fire</button>
+<div id="stick"><i></i></div>
+<div id="hint">Drag anywhere: ← → roll around the tube, ↑ ↓ speed</div>
+
+<div id="intro"><div class="card">
+  <h1>FRACTAL FLIGHT <em>2026</em></h1>
+  <p>Fly through a tube that follows a Koch snowflake. Shoot the spinning mines, don't hit them.</p>
+  <ul>
+    <li><b>Drag</b> roll left / right, push up for boost</li>
+    <li><b>Fire</b> hold to shoot</li>
+    <li><b>Map</b> view the whole snowflake (2016 “View 2”)</li>
+    <li><b>2016</b> classic black-on-white wireframe</li>
+    <li><b>Keys</b> A/D roll · W/S speed · Space fire · 1/2 view · C style</li>
+  </ul>
+  <button class="btn" id="go">Loading…</button>
+  <p id="err"></p>
+</div></div>
+
+<script>
+"use strict";
+const WASM_BASE64 = "__WASM_BASE64__";
+
+// ---------- shaders (GLSL ES 3.00; the 2016 version used desktop GLSL 1.50) ----------
+const TUBE_VS = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNormal; layout(location=2) in vec2 aUV;
+uniform mat4 uView, uProj;
+out vec3 vPos; out vec3 vNormal; out vec2 vUV;
+void main(){ vPos=aPos; vNormal=aNormal; vUV=aUV; gl_Position=uProj*uView*vec4(aPos,1.0); }`;
+
+const TUBE_FS = `#version 300 es
+precision highp float;
+in vec3 vPos; in vec3 vNormal; in vec2 vUV;
+uniform vec3 uEye, uLight, uBg; uniform vec4 uParams;
+out vec4 o;
+void main(){
+  vec3 n=normalize(vNormal), L=uLight-vPos; float d=length(L); L/=d;
+  float diff=max(dot(n,L),0.0)/(1.0+d*d*0.0000035);
+  float h=vUV.y*0.0011+uParams.z*0.015;
+  vec3 hue=0.5+0.5*cos(6.28318*(h+vec3(0.0,0.33,0.67)));
+  vec3 base=mix(vec3(0.05,0.06,0.10), hue*0.42, 0.55);
+  float stripe=smoothstep(0.96,1.0,0.5+0.5*sin(vUV.x*6.28318*5.0));
+  float pulse=smoothstep(0.93,1.0,0.5+0.5*sin(vUV.y*0.18-uParams.z*7.0));
+  vec3 col=base*(0.22+1.6*diff)+hue*(stripe*0.10+pulse*0.22);
+  float f=clamp((length(vPos-uEye)-uParams.x)/(uParams.y-uParams.x),0.0,1.0);
+  col=mix(col,uBg,f*f*(3.0-2.0*f));
+  col+=vec3(1.0,0.25,0.3)*uParams.w*0.35;
+  o=vec4(col,1.0);
+}`;
+
+const LINE_FS = `#version 300 es
+precision highp float;
+in vec3 vPos; in vec3 vNormal; in vec2 vUV;
+uniform vec3 uEye, uBg, uColor; uniform vec4 uParams; uniform float uAlpha;
+out vec4 o;
+void main(){
+  float f=clamp((length(vPos-uEye)-uParams.x)/(uParams.y-uParams.x),0.0,1.0);
+  o=vec4(mix(uColor,uBg,f), uAlpha);
+}`;
+
+const OBJ_VS = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNormal;
+layout(location=3) in vec4 iM0; layout(location=4) in vec4 iM1; layout(location=5) in vec4 iM2; layout(location=6) in vec4 iM3;
+layout(location=7) in vec4 iColor;
+uniform mat4 uView, uProj;
+out vec3 vPos; out vec3 vNormal; out vec4 vColor;
+void main(){
+  mat4 M=mat4(iM0,iM1,iM2,iM3); vec4 wp=M*vec4(aPos,1.0);
+  vPos=wp.xyz; vNormal=transpose(inverse(mat3(M)))*aNormal; vColor=iColor;
+  gl_Position=uProj*uView*wp;
+}`;
+
+const OBJ_FS = `#version 300 es
+precision highp float;
+in vec3 vPos; in vec3 vNormal; in vec4 vColor;
+uniform vec3 uEye, uLight, uBg; uniform vec4 uParams; uniform float uClassic;
+out vec4 o;
+void main(){
+  vec3 n=normalize(vNormal), V=normalize(uEye-vPos), L=normalize(uLight-vPos);
+  float diff=max(dot(n,L),0.0);
+  float spec=pow(max(dot(reflect(-L,n),V),0.0),48.0);
+  vec3 r=reflect(-V,n);
+  vec3 env=mix(vec3(0.10,0.12,0.20),vec3(0.75,0.85,1.0),0.5+0.5*r.y);   // fake chrome
+  vec3 lit=vColor.rgb*(0.18+0.9*diff)+env*0.25+vec3(spec);
+  vec3 col=mix(lit,vColor.rgb*1.25,vColor.a);
+  if(uClassic>0.5) col=mix(vec3(0.0),col*0.35,0.4);
+  float f=clamp((length(vPos-uEye)-uParams.x)/(uParams.y-uParams.x),0.0,1.0);
+  o=vec4(mix(col,uBg,f*f),1.0);
+}`;
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+function fail(msg) { $("err").textContent = msg; $("go").textContent = "Unavailable"; }
+
+function compile(gl, vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name] = gl.getUniformLocation(p, name); }
+  return { p, u };
+}
+
+async function loadWasm() {
+  const bytes = Uint8Array.from(atob(WASM_BASE64), (c) => c.charCodeAt(0));
+  const mod = await WebAssembly.compile(bytes);
+  const imports = {};   // the core never prints; WASI calls are stubbed
+  for (const i of WebAssembly.Module.imports(mod)) (imports[i.module] ??= {})[i.name] = () => 0;
+  const inst = await WebAssembly.instantiate(mod, imports);
+  inst.exports._initialize();
+  return inst.exports;
+}
+
+// ---------- main ----------
+(async function main() {
+  const canvas = $("c");
+  const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
+  if (!gl) return fail("This browser has no WebGL2.");
+
+  let ff;
+  try { ff = await loadWasm(); } catch (e) { return fail("Could not start WebAssembly: " + e.message); }
+  ff.ff_init((Math.random() * 1e9) >>> 0);
+
+  let tubeProg, lineProg, objProg;
+  try {
+    tubeProg = compile(gl, TUBE_VS, TUBE_FS);
+    lineProg = compile(gl, TUBE_VS, LINE_FS);
+    objProg = compile(gl, OBJ_VS, OBJ_FS);
+  } catch (e) { return fail("Shader error: " + e.message); }
+
+  const mem = () => ff.memory.buffer;
+  const RINGS = ff.ff_tube_rings(), SEGS = ff.ff_tube_segments();
+  const TRI_PER_RING = SEGS * 6, LINE_PER_RING = SEGS * 4;
+
+  // tube buffers
+  const tubeVao = gl.createVertexArray(); gl.bindVertexArray(tubeVao);
+  const tubeVbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, tubeVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mem(), ff.ff_tube_vertices(), ff.ff_tube_vertex_floats()), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+  const triIbo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triIbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mem(), ff.ff_tube_triangles(), RINGS * TRI_PER_RING), gl.STATIC_DRAW);
+  const lineVao = gl.createVertexArray(); gl.bindVertexArray(lineVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, tubeVbo);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+  const lineIbo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lineIbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mem(), ff.ff_tube_lines(), RINGS * LINE_PER_RING), gl.STATIC_DRAW);
+
+  // instanced sphere
+  const objVao = gl.createVertexArray(); gl.bindVertexArray(objVao);
+  const sVbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, sVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mem(), ff.ff_sphere_vertices(), ff.ff_sphere_vertex_floats()), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+  const SPHERE_INDICES = ff.ff_sphere_index_count();
+  const sIbo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sIbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mem(), ff.ff_sphere_indices(), SPHERE_INDICES), gl.STATIC_DRAW);
+  const instVbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+  for (let k = 0; k < 5; k++) {
+    gl.enableVertexAttribArray(3 + k);
+    gl.vertexAttribPointer(3 + k, 4, gl.FLOAT, false, 80, k * 16);
+    gl.vertexAttribDivisor(3 + k, 1);
+  }
+  gl.bindVertexArray(null);
+
+  // ---------- state & input ----------
+  let classic = false, topView = false, started = false;
+  const keys = new Set();
+  const touch = { id: null, x0: 0, y0: 0, steer: 0, throttle: 0 };
+  let fireHeld = false;
+
+  addEventListener("keydown", (e) => {
+    keys.add(e.code);
+    if (e.code === "Digit1") setView(false);
+    if (e.code === "Digit2") setView(true);
+    if (e.code === "KeyC") toggleStyle();
+    if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); start(); }
+  });
+  addEventListener("keyup", (e) => keys.delete(e.code));
+
+  const stick = $("stick"), knob = stick.firstElementChild;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!started || touch.id !== null) return;
+    touch.id = e.pointerId; touch.x0 = e.clientX; touch.y0 = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+    stick.style.left = e.clientX + "px"; stick.style.top = e.clientY + "px"; stick.style.display = "block";
+    knob.style.transform = "";
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== touch.id) return;
+    const dx = Math.max(-1, Math.min(1, (e.clientX - touch.x0) / 55));
+    const dy = Math.max(-1, Math.min(1, (e.clientY - touch.y0) / 55));
+    touch.steer = dx; touch.throttle = -dy;
+    knob.style.transform = `translate(${dx * 35}px, ${dy * 35}px)`;
+  });
+  const release = (e) => {
+    if (e.pointerId !== touch.id) return;
+    touch.id = null; touch.steer = 0; touch.throttle = 0; stick.style.display = "none";
+  };
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+
+  const fireBtn = $("fire");
+  fireBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); fireHeld = true; fireBtn.classList.add("on"); fireBtn.setPointerCapture(e.pointerId); });
+  for (const ev of ["pointerup", "pointercancel"])
+    fireBtn.addEventListener(ev, () => { fireHeld = false; fireBtn.classList.remove("on"); });
+  fireBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  function setView(top) { topView = top; ff.ff_set_view(top ? 1 : 0); $("view").textContent = top ? "Fly" : "Map"; }
+  function toggleStyle() { classic = !classic; document.body.classList.toggle("classic", classic); $("style").textContent = classic ? "2026" : "2016"; }
+  $("view").addEventListener("click", () => setView(!topView));
+  $("style").addEventListener("click", toggleStyle);
+
+  function start() {
+    if (started) return;
+    started = true; $("intro").style.display = "none";
+  }
+  $("go").textContent = "Tap to fly";
+  $("go").addEventListener("click", start);
+
+  // ---------- render ----------
+  function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
+
+  function drawRange(mode, perRing, first, count) {
+    first = ((first % RINGS) + RINGS) % RINGS; count = Math.min(count, RINGS);
+    const a = Math.min(count, RINGS - first);
+    gl.drawElements(mode, a * perRing, gl.UNSIGNED_INT, first * perRing * 4);
+    if (count > a) gl.drawElements(mode, (count - a) * perRing, gl.UNSIGNED_INT, 0);
+  }
+
+  function setCommon(prog, frame, bg) {
+    gl.useProgram(prog.p);
+    gl.uniformMatrix4fv(prog.u.uView, false, frame.subarray(0, 16));
+    gl.uniformMatrix4fv(prog.u.uProj, false, frame.subarray(16, 32));
+    gl.uniform3fv(prog.u.uEye, frame.subarray(32, 35));
+    if (prog.u.uLight) gl.uniform3fv(prog.u.uLight, frame.subarray(36, 39));
+    gl.uniform3fv(prog.u.uBg, bg);
+    gl.uniform4fv(prog.u.uParams, frame.subarray(40, 44));
+  }
+
+  let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsShown = 0;
+  function tick(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    fpsAcc += dt; fpsN++;
+    if (fpsAcc > 0.5) { fpsShown = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
+    resize();
+    const aspect = canvas.width / canvas.height;
+
+    let steer = touch.steer, throttle = touch.throttle;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) steer = -1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) steer = 1;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) throttle = 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) throttle = -1;
+    const fire = fireHeld || keys.has("Space") || keys.has("KeyF");
+    // before start: an attract-mode cruise
+    if (started) ff.ff_update(dt, steer, throttle, fire ? 1 : 0, aspect);
+    else ff.ff_update(dt, Math.sin(now / 1700) * 0.5, 0, 0, aspect);
+
+    const frame = new Float32Array(mem(), ff.ff_frame(), 44);
+    const bg = classic ? [1, 1, 1] : [0.027, 0.031, 0.051];
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(bg[0], bg[1], bg[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+
+    const ring = ff.ff_player_ring();
+    const first = topView ? 0 : ring - 10, count = topView ? RINGS : 80;
+
+    if (!classic && !topView) {        // shaded tube
+      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+      setCommon(tubeProg, frame, bg);
+      gl.bindVertexArray(tubeVao);
+      drawRange(gl.TRIANGLES, TRI_PER_RING, first, count);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+    // wireframe (2016 drew only this: black lines on white)
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    setCommon(lineProg, frame, bg);
+    gl.uniform3fv(lineProg.u.uColor, classic ? [0, 0, 0] : [0.45, 0.85, 1.0]);
+    gl.uniform1f(lineProg.u.uAlpha, classic ? 0.85 : (topView ? 0.35 : 0.22));
+    gl.bindVertexArray(lineVao);
+    drawRange(gl.LINES, LINE_PER_RING, first, count);
+    gl.disable(gl.BLEND);
+
+    // craft, mines, missiles, sparks: one instanced draw call
+    const n = ff.ff_instance_count();
+    if (n > 0) {
+      setCommon(objProg, frame, bg);
+      gl.uniform1f(objProg.u.uClassic, classic ? 1 : 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mem(), ff.ff_instances(), n * 20), gl.STREAM_DRAW);
+      gl.bindVertexArray(objVao);
+      gl.drawElementsInstanced(gl.TRIANGLES, SPHERE_INDICES, gl.UNSIGNED_INT, 0, n);
+    }
+    gl.bindVertexArray(null);
+
+    $("score").textContent = ff.ff_score();
+    $("bumps").textContent = ff.ff_bumps();
+    $("speed").textContent = Math.round(ff.ff_speed());
+    $("fps").textContent = fpsShown;
+    $("bar").firstElementChild.style.width = (ff.ff_progress() * 100).toFixed(2) + "%";
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
